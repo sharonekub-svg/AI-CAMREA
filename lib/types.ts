@@ -32,6 +32,46 @@ export interface Suggestion {
   rationale: string;
   /** Optional stop-loss price derived from permissions.stopLossPct. */
   stopPrice?: number;
+  /**
+   * Optional research context attached to the suggestion. The agent gathers
+   * REAL analyst data + news from a data provider and summarizes it. It never
+   * invents sources; if no provider is configured this is clearly-labeled
+   * sample data. The summary is information, NOT a price prediction.
+   */
+  research?: ResearchReport;
+}
+
+/** A single citation backing a research summary. Always a real, clickable URL. */
+export interface ResearchSource {
+  title: string;
+  url: string;
+  /** Publisher/source name, e.g. "Reuters". */
+  source?: string;
+  /** ISO date string when available. */
+  publishedAt?: string;
+}
+
+/** Aggregated analyst view for a symbol, as reported by the data provider. */
+export interface AnalystConsensus {
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+  targetMean?: number;
+  targetHigh?: number;
+  targetLow?: number;
+}
+
+export interface ResearchReport {
+  symbol: string;
+  consensus?: AnalystConsensus;
+  /** Real, clickable sources backing everything in the summary. */
+  sources: ResearchSource[];
+  /** Human-readable summary grounded ONLY in the data above. Never a forecast. */
+  summary: string;
+  /** True when this is sample data (no research provider configured). */
+  mock: boolean;
 }
 
 export interface AccountSnapshot {

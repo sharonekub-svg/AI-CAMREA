@@ -2,6 +2,29 @@
 
 import { useEffect, useState } from "react";
 
+interface ResearchSource {
+  title: string;
+  url: string;
+  source?: string;
+  publishedAt?: string;
+}
+interface AnalystConsensus {
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+  targetMean?: number;
+  targetHigh?: number;
+  targetLow?: number;
+}
+interface ResearchReport {
+  symbol: string;
+  consensus?: AnalystConsensus;
+  sources: ResearchSource[];
+  summary: string;
+  mock: boolean;
+}
 interface Suggestion {
   symbol: string;
   side: "buy" | "sell";
@@ -10,6 +33,7 @@ interface Suggestion {
   estCost: number;
   rationale: string;
   stopPrice?: number;
+  research?: ResearchReport;
 }
 interface Account {
   equity: number;
@@ -183,6 +207,39 @@ export default function Home() {
               {s.rationale}
               {s.stopPrice ? ` · stop ~$${s.stopPrice}` : ""}
             </p>
+            {s.research && (
+              <div className="research">
+                <div className="research-head">
+                  📊 Research{s.research.mock ? " (sample data)" : ""}
+                </div>
+                {s.research.consensus && (
+                  <div className="consensus">
+                    Analysts:{" "}
+                    <b style={{ color: "var(--ok, #2ecc71)" }}>
+                      {s.research.consensus.strongBuy + s.research.consensus.buy} buy
+                    </b>{" "}
+                    · {s.research.consensus.hold} hold ·{" "}
+                    <b>{s.research.consensus.sell + s.research.consensus.strongSell} sell</b>
+                    {s.research.consensus.targetMean
+                      ? ` · target ~$${s.research.consensus.targetMean}`
+                      : ""}
+                  </div>
+                )}
+                <p className="research-summary">{s.research.summary}</p>
+                {s.research.sources.length > 0 && (
+                  <ul className="sources">
+                    {s.research.sources.map((src, j) => (
+                      <li key={j}>
+                        <a href={src.url} target="_blank" rel="noopener noreferrer">
+                          {src.title}
+                        </a>
+                        {src.source ? <span className="src-name"> — {src.source}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {done ? (
               <div className="status ok">✓ Approved &amp; submitted ({done})</div>
             ) : (

@@ -24,14 +24,30 @@ with real money, get a securities lawyer and the appropriate license/registratio
 ## Architecture
 
 ```
-app/page.tsx              UI: connect, set permissions, review, approve/reject
+app/page.tsx              UI: connect, set permissions, review research, approve/reject
 app/api/account           reads account + positions (Alpaca, or mock)
 app/api/suggestions       returns SUGGESTIONS ONLY (never trades)
 app/api/execute           places ONE order, only if approved AND guardrails pass
 lib/guardrails.ts         single source of truth for the permission limits
-lib/suggest.ts            transparent equal-weight screen + optional Claude rationale
+lib/suggest.ts            transparent equal-weight screen, enriched with research
+lib/research.ts           REAL analyst ratings + news (Finnhub) summarized w/ citations
+lib/llm.ts                summarizer abstraction: Ollama (free) / Claude / deterministic
 lib/alpaca.ts             broker client with a zero-key MOCK fallback
 ```
+
+## Research-backed suggestions
+
+Each suggestion comes with research the agent gathered **first**: analyst
+recommendation trends, price targets, and recent company news — every claim
+backed by a **clickable source**. The LLM only *summarizes* this real data; it is
+never asked to recall or predict, so it cannot fabricate analysts or forecast
+prices. You read the research and decide.
+
+- **No `FINNHUB_API_KEY`** → clearly-labeled SAMPLE research (never fake claims).
+- **`FINNHUB_API_KEY`** (free tier) → live analyst data + news with citations.
+- **`OLLAMA_HOST`** → free local model writes the summary (great for dev; won't run
+  on serverless). **`ANTHROPIC_API_KEY`** → Claude writes it (best for production).
+  Neither set → a deterministic, rules-based summary from the raw numbers.
 
 ## Run it
 

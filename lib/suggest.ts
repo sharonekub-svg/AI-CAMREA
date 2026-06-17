@@ -1,15 +1,17 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { AccountSnapshot, Permissions, Suggestion } from "./types";
 import { remainingDeployBudget, validateSuggestion } from "./guardrails";
 import { SP500_SAMPLE } from "./sp500";
 import { getPrice } from "./alpaca";
+import { getResearch } from "./research";
 
-// Generates BUY suggestions that already respect the user's guardrails.
-// IMPORTANT: This produces suggestions only. It does not place any orders.
+// Generates BUY suggestions that already respect the user's guardrails, each
+// enriched with REAL research (analyst consensus + recent news) gathered by the
+// research layer and summarized with citations.
 //
-// The selection here is a simple, transparent equal-weight screen across a few
-// candidate symbols — deliberately NOT a price-prediction oracle. An LLM cannot
-// forecast prices; we use it only (optionally) to write a readable rationale.
+// IMPORTANT: This produces suggestions only. It does not place any orders.
+// The selection is a simple, transparent equal-weight screen — deliberately NOT
+// a price-prediction oracle. The research is information for the human to weigh
+// before approving; it is never a forecast.
 export async function generateSuggestions(
   account: AccountSnapshot,
   perms: Permissions,
@@ -41,7 +43,7 @@ export async function generateSuggestions(
       qty,
       estPrice: price,
       estCost: qty * price,
-      rationale: "",
+      rationale: ruleRationale(perms, qty, symbol.toUpperCase(), qty * price),
       stopPrice: perms.stopLossPct
         ? Number((price * (1 - perms.stopLossPct / 100)).toFixed(2))
         : undefined,
@@ -53,47 +55,23 @@ export async function generateSuggestions(
     suggestions.push(s);
   }
 
-  await attachRationales(suggestions, perms);
+  // Attach research (the agent's "find the research first" step). Done after the
+  // guardrail screen so we only research names we'd actually propose.
+  await Promise.all(
+    suggestions.map(async (s) => {
+      s.research = await getResearch(s.symbol);
+    })
+  );
+
   return suggestions;
 }
 
-async function attachRationales(suggestions: Suggestion[], perms: Permissions) {
-  const fallback = (s: Suggestion) =>
+// The guardrail-based explanation. Always deterministic and truthful about WHY
+// the size was chosen — distinct from the research summary, which is external.
+function ruleRationale(perms: Permissions, qty: number, symbol: string, cost: number): string {
+  return (
     `Equal-weight allocation within your ${perms.maxAccountDeployPct}% deploy cap and ` +
-    `${perms.maxPositionPct}% per-position limit. ${s.qty} shares of ${s.symbol} ` +
-    `(~$${s.estCost.toFixed(0)}).${s.stopPrice ? ` Suggested stop near $${s.stopPrice}.` : ""} ` +
-    `Not a forecast — review before approving.`;
-
-  if (!process.env.ANTHROPIC_API_KEY) {
-    suggestions.forEach((s) => (s.rationale = fallback(s)));
-    return;
-  }
-
-  try {
-    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const msg = await client.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 600,
-      system:
-        "You explain proposed stock BUY suggestions for a non-discretionary tool. " +
-        "Be concise and neutral. NEVER promise returns or predict prices. Always remind " +
-        "the user this is a suggestion requiring their approval, not advice.",
-      messages: [
-        {
-          role: "user",
-          content:
-            "Write a one-sentence neutral rationale for each suggestion. " +
-            "Respond as a JSON array of strings in the same order.\n" +
-            JSON.stringify(suggestions.map((s) => ({ symbol: s.symbol, qty: s.qty, estCost: s.estCost }))),
-        },
-      ],
-    });
-    const text = msg.content.find((c) => c.type === "text");
-    const parsed = text && text.type === "text" ? JSON.parse(text.text) : null;
-    suggestions.forEach((s, i) => {
-      s.rationale = Array.isArray(parsed) && parsed[i] ? String(parsed[i]) : fallback(s);
-    });
-  } catch {
-    suggestions.forEach((s) => (s.rationale = fallback(s)));
-  }
+    `${perms.maxPositionPct}% per-position limit: ${qty} shares of ${symbol} (~$${cost.toFixed(0)}). ` +
+    `Not a forecast — review the research below before approving.`
+  );
 }

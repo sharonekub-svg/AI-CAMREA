@@ -48,6 +48,18 @@ button.reject { background: transparent; border: 1px solid var(--red); color: va
 .suggestion .head { display: flex; justify-content: space-between; align-items: center; }
 .sym { font-size: 18px; font-weight: 700; }
 .rationale { color: var(--muted); font-size: 13px; margin: 8px 0 12px; line-height: 1.5; }
+.research {
+  background: #0e1422; border: 1px solid var(--border); border-radius: 9px;
+  padding: 12px 14px; margin: 0 0 14px;
+}
+.research-head { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.consensus { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.research-summary { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; line-height: 1.5; }
+.sources { margin: 0; padding-left: 16px; }
+.sources li { font-size: 12px; margin-bottom: 3px; }
+.sources a { color: var(--accent); text-decoration: none; }
+.sources a:hover { text-decoration: underline; }
+.src-name { color: var(--muted); }
 .actions { display: flex; gap: 10px; }
 .banner {
   background: #2a1d12; border: 1px solid #5a3a1a; color: #f0c089;
