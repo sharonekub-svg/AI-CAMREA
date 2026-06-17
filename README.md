@@ -1,6 +1,6 @@
-# AI Broker Copilot — Version B (human-in-the-loop)
+# Alfred — your AI broker copilot (Version B, human-in-the-loop)
 
-A website where a user connects their broker, sets **permissions** for an AI agent
+A website where a user connects their broker, sets **permissions** for Alfred — a discreet AI agent
 (e.g. "S&P 500 only", "deploy at most 50% of my account", "max 10% per position"),
 and the AI **suggests** trades. **Nothing is bought or sold until the user clicks
 "Approve".** The agent is non-discretionary by design.
