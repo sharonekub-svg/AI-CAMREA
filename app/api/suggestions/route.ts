@@ -22,8 +22,9 @@ export async function POST(req: NextRequest) {
     const candidates: string[] = Array.isArray(body.candidates) && body.candidates.length
       ? body.candidates
       : SP500_SAMPLE;
+    const filters = body.filters && typeof body.filters === "object" ? body.filters : {};
 
-    const suggestions = await generateSuggestions(account, perms, candidates);
+    const suggestions = await generateSuggestions(account, perms, candidates, filters);
     return NextResponse.json({ suggestions, account, perms });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });

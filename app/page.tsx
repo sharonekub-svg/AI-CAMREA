@@ -27,6 +27,10 @@ export default function Home() {
   const [maxAccountDeployPct, setDeploy] = useState(50);
   const [maxPositionPct, setPosition] = useState(10);
   const [stopLossPct, setStop] = useState(8);
+  const [strategyText, setStrategyText] = useState("");
+  const [filters, setFilters] = useState<any>({});
+  const [interpretation, setInterpretation] = useState<string>("");
+  const [parsing, setParsing] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [perms, setPerms] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -63,6 +67,32 @@ export default function Home() {
     }
   }
 
+  async function interpretStrategy() {
+    if (!strategyText.trim()) return;
+    setParsing(true);
+    setInterpretation("");
+    try {
+      const res = await fetch("/api/parse-strategy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: strategyText }),
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      // The AI fills the agent's permissions from your words.
+      setUniverse(data.permissions.allowedUniverse);
+      setDeploy(data.permissions.maxAccountDeployPct);
+      setPosition(data.permissions.maxPositionPct);
+      if (data.permissions.stopLossPct != null) setStop(data.permissions.stopLossPct);
+      setFilters(data.filters || {});
+      setInterpretation(data.interpretation);
+    } catch (e: any) {
+      setStatus({ msg: e.message, ok: false });
+    } finally {
+      setParsing(false);
+    }
+  }
+
   async function getSuggestions() {
     setLoading(true);
     setStatus(null);
@@ -71,7 +101,7 @@ export default function Home() {
       const res = await fetch("/api/suggestions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowedUniverse, maxAccountDeployPct, maxPositionPct, stopLossPct }),
+        body: JSON.stringify({ allowedUniverse, maxAccountDeployPct, maxPositionPct, stopLossPct, filters }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
@@ -139,7 +169,37 @@ export default function Home() {
       </div>
 
       <div className="card">
-        <label style={{ fontSize: 15, color: "var(--text)", marginBottom: 14 }}>Agent permissions</label>
+        <label style={{ fontSize: 15, color: "var(--text)", marginBottom: 14 }}>
+          Describe your strategy in your own words
+        </label>
+        <textarea
+          value={strategyText}
+          onChange={(e) => setStrategyText(e.target.value)}
+          rows={3}
+          placeholder='e.g. "Tech stocks with strong momentum, max 5% per position, 10% stop-loss" / "מניות טכנולוגיה שיכולות להתפוצץ, מקסימום 5% למניה"'
+          style={{
+            width: "100%", padding: "10px 12px", borderRadius: 8, resize: "vertical",
+            border: "1px solid var(--border)", background: "#0e1422", color: "var(--text)",
+            fontSize: 14, fontFamily: "inherit",
+          }}
+        />
+        <div style={{ marginTop: 12 }}>
+          <button onClick={interpretStrategy} disabled={parsing || !strategyText.trim()}>
+            {parsing ? "Interpreting…" : "Interpret → set permissions"}
+          </button>
+        </div>
+        {interpretation && (
+          <div style={{ marginTop: 12, fontSize: 13, color: "var(--muted)", lineHeight: 1.55,
+            background: "#0e1422", border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px" }}>
+            🧠 {interpretation}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <label style={{ fontSize: 15, color: "var(--text)", marginBottom: 14 }}>
+          Agent permissions {interpretation && <span className="tag">filled from your text</span>}
+        </label>
         <div className="row">
           <div>
             <label>Allowed universe</label>

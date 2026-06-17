@@ -3,22 +3,39 @@ import { AccountSnapshot, Permissions, Suggestion } from "./types";
 import { remainingDeployBudget, validateSuggestion } from "./guardrails";
 import { SP500_SAMPLE } from "./sp500";
 import { getPrice } from "./alpaca";
+import { StrategyFilters } from "./strategy";
+import { metaFor } from "./universe-meta";
 
 // Generates BUY suggestions that already respect the user's guardrails.
 // IMPORTANT: This produces suggestions only. It does not place any orders.
 //
-// The selection here is a simple, transparent equal-weight screen across a few
-// candidate symbols — deliberately NOT a price-prediction oracle. An LLM cannot
-// forecast prices; we use it only (optionally) to write a readable rationale.
+// The selection here is a simple, transparent screen across candidate symbols —
+// deliberately NOT a price-prediction oracle. An LLM cannot forecast prices; we
+// use it only (optionally) to write a readable rationale and to translate the
+// user's free-text strategy into the measurable `filters` applied here.
 export async function generateSuggestions(
   account: AccountSnapshot,
   perms: Permissions,
-  candidates: string[]
+  candidates: string[],
+  filters: StrategyFilters = {}
 ): Promise<Suggestion[]> {
-  const universe =
+  let universe =
     perms.allowedUniverse === "SP500"
       ? candidates.filter((c) => SP500_SAMPLE.includes(c.toUpperCase()))
       : candidates;
+
+  // Apply the measurable filters derived from the user's strategy.
+  universe = universe.filter((sym) => {
+    const m = metaFor(sym);
+    if (!m) return !filters.sector && !filters.cap && filters.minMomentum == null;
+    if (filters.sector && m.sector !== filters.sector) return false;
+    if (filters.cap && m.cap !== filters.cap) return false;
+    if (filters.minMomentum != null && m.momentum < filters.minMomentum) return false;
+    return true;
+  });
+
+  // Strongest momentum first, so "high momentum" strategies pick the leaders.
+  universe.sort((a, b) => (metaFor(b)?.momentum ?? 0) - (metaFor(a)?.momentum ?? 0));
 
   const budget = remainingDeployBudget(account, perms);
   if (budget <= 0 || universe.length === 0) return [];
