@@ -21,6 +21,8 @@ interface Account {
 export default function Home() {
   const [account, setAccount] = useState<Account | null>(null);
   const [connected, setConnected] = useState(false);
+  const [provider, setProvider] = useState<string>("mock");
+  const [accounts, setAccounts] = useState<{ id: string; name: string }[]>([]);
   const [allowedUniverse, setUniverse] = useState("SP500");
   const [maxAccountDeployPct, setDeploy] = useState(50);
   const [maxPositionPct, setPosition] = useState(10);
@@ -36,8 +38,30 @@ export default function Home() {
     const data = await res.json();
     setAccount(data.account);
     setConnected(data.connected);
+    setProvider(data.provider);
   }
-  useEffect(() => { loadAccount(); }, []);
+  async function loadAccounts() {
+    const res = await fetch("/api/broker/accounts");
+    const data = await res.json();
+    setAccounts(data.accounts || []);
+  }
+  useEffect(() => { loadAccount(); loadAccounts(); }, []);
+
+  async function connectBroker() {
+    setStatus(null);
+    const res = await fetch("/api/broker/connect", { method: "POST" });
+    const data = await res.json();
+    if (data.error) { setStatus({ msg: data.error, ok: false }); return; }
+    // Real SnapTrade returns an external portal URL; mock returns a local URL.
+    if (data.url && data.url.startsWith("http")) {
+      window.open(data.url, "_blank");
+      setStatus({ msg: "Opened the broker connection portal. Link your account, then reload.", ok: true });
+    } else {
+      setStatus({ msg: "Connected a mock brokerage account.", ok: true });
+      await loadAccount();
+      await loadAccounts();
+    }
+  }
 
   async function getSuggestions() {
     setLoading(true);
@@ -90,9 +114,9 @@ export default function Home() {
       <p className="sub">The AI suggests trades within your rules. Nothing is bought or sold until you approve it.</p>
 
       <div className="banner">
-        ⚠️ <b>Prototype / not investment advice.</b> Runs on Alpaca <b>paper trading</b> (fake money)
-        {account?.mock ? " — currently in MOCK mode (no broker connected)." : "."} This tool is
-        non-discretionary: it never trades on its own. Managing other people&apos;s money with discretion
+        ⚠️ <b>Prototype / not investment advice.</b> Connect your brokerage via <b>SnapTrade</b>, or use
+        Alpaca <b>paper trading</b>{account?.mock ? " — currently in MOCK mode (no real broker linked)." : "."} This
+        tool is non-discretionary: it never trades on its own. Managing other people&apos;s money with discretion
         requires an investment-adviser license (SEC / ISA). Keep this to your own account until licensed.
       </div>
 
@@ -101,7 +125,16 @@ export default function Home() {
           <div><span>Equity</span><b>${account ? account.equity.toLocaleString() : "—"}</b></div>
           <div><span>Cash</span><b>${account ? account.cash.toLocaleString() : "—"}</b></div>
           <div><span>Deployed</span><b>${account ? account.deployed.toLocaleString() : "—"}</b></div>
-          <div><span>Broker</span><b>{connected ? "Connected" : "Mock"}</b></div>
+          <div><span>Provider</span><b style={{ textTransform: "capitalize" }}>{provider}</b></div>
+        </div>
+        <div style={{ marginTop: 16, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <button className="ghost" onClick={connectBroker}>
+            {accounts.length ? "Reconnect broker" : "Connect broker (SnapTrade)"}
+          </button>
+          {accounts.map((a) => (
+            <span className="tag" key={a.id}>🔗 {a.name}</span>
+          ))}
+          {!accounts.length && <span style={{ color: "var(--muted)", fontSize: 13 }}>No brokerage linked yet</span>}
         </div>
       </div>
 

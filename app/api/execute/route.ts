@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAccount, placeOrder } from "@/lib/alpaca";
+import { getAccount, placeOrder } from "@/lib/broker";
 import { validateSuggestion } from "@/lib/guardrails";
 import { Permissions, Suggestion } from "@/lib/types";
 

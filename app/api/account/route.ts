@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
-import { getAccount, hasAlpaca } from "@/lib/alpaca";
+import { activeProvider, getAccount } from "@/lib/broker";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    const provider = activeProvider();
     const account = await getAccount();
-    return NextResponse.json({ account, connected: hasAlpaca() });
+    const connected = provider !== "mock" && account.equity > 0;
+    return NextResponse.json({ account, provider, connected });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
