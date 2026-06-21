@@ -1,9 +1,19 @@
-node_modules
-.next
-out
+__pycache__/
+*.pyc
+.venv/
+venv/
 .env
-.env.local
-*.log
 .DS_Store
-next-env.d.ts
-.vercel
+*.log
+
+# model weights & media (keep the repo light)
+*.pt
+*.onnx
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# analysis output
+out/
+*.analysis.json

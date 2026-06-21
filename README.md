@@ -1,56 +1,75 @@
-# AI Broker Copilot — Version B (human-in-the-loop)
+# AI-CAMERA — ניתוח משחק כדורגל מתוך וידאו
 
-A website where a user connects their broker, sets **permissions** for an AI agent
-(e.g. "S&P 500 only", "deploy at most 50% of my account", "max 10% per position"),
-and the AI **suggests** trades. **Nothing is bought or sold until the user clicks
-"Approve".** The agent is non-discretionary by design.
+מערכת שמקבלת **קובץ וידאו של משחק כדורגל** ומחזירה קריאה של המשחק: מי שולט,
+איפה הכדור, מה קורה בכל אחת משתי רחבות ה-16, ומתי קורים האירועים החשובים.
 
-## Why it's built this way (the legal part)
+המערכת מזהה:
 
-The moment an AI trades **other people's money at its own discretion**, you become an
-**investment adviser / portfolio manager** and need a license (SEC RIA in the US, ISA
-תיק-management license in Israel). A privacy policy or terms-of-service **cannot** waive
-securities law. So this version is deliberately:
+| בעברית | באנגלית (ב-JSON) | איך |
+|---|---|---|
+| **גולים** | `goal` | הכדור מגיע לפתח השער |
+| **פאולים** | `foul` | שחקן נופל לצד יריב |
+| **מסירות** | `passes` | שליטה עוברת בין שני שחקנים מאותה קבוצה |
+| **נגיעות** | `touches` | כל פעם ששחקן מקבל שליטה על הכדור |
+| **איבודי כדור** | `turnovers` | שליטה עוברת ליריב — "נגיעות שהן בעיה לקבוצה השנייה" |
+| **כניסות ל-16** | `box_entries` | הכדור נכנס לרחבת ה-16 |
+| **מיקום ותנועה** | `top_players_by_touches`, מעקב | מעקב אחרי שחקנים והכדור על המגרש |
+| **משחקות מפתח** | `key_plays` | רצף החזקה שמגיע ל-16 עם כמה מסירות, או שמסתיים בגול |
 
-- **Non-discretionary** — the AI only proposes; the human approves every order.
-- **Guardrail-enforced server-side** — limits are re-validated in `/api/execute`, never
-  trusted from the browser (see `lib/guardrails.ts`).
-- **Paper trading only** — runs on Alpaca's fake-money sandbox.
-- **Not a price oracle** — the AI writes a *rationale*, it does not predict prices.
+> גולים ופאולים מסומנים כ**מועמדים** עם רמת ביטחון — הם דורשים אישור צפייה.
+> מצלמה אחת לא מכוילת לא יכולה לפסוק במקום שופט; היא מסמנת מה כדאי לבדוק.
 
-This keeps the prototype on the legal side of the line. Before doing this for real users
-with real money, get a securities lawyer and the appropriate license/registration.
-
-## Architecture
-
-```
-app/page.tsx              UI: connect, set permissions, review, approve/reject
-app/api/account           reads account + positions (Alpaca, or mock)
-app/api/suggestions       returns SUGGESTIONS ONLY (never trades)
-app/api/execute           places ONE order, only if approved AND guardrails pass
-lib/guardrails.ts         single source of truth for the permission limits
-lib/suggest.ts            transparent equal-weight screen + optional Claude rationale
-lib/alpaca.ts             broker client with a zero-key MOCK fallback
-```
-
-## Run it
+## הרצה מהירה
 
 ```bash
-npm install
-cp .env.example .env      # optional — runs in MOCK mode with no keys
-npm run dev               # http://localhost:3000
+# בדיקת המערכת בלי מודל ובלי וידאו (נתונים סינתטיים):
+python -m ai_camera --demo
+
+# ניתוח משחק אמיתי:
+pip install -r requirements.txt
+python -m ai_camera game.mp4
+
+# מהיר יותר (לדלג על פריימים) / מודל ייעודי לכדורגל:
+python -m ai_camera game.mp4 --stride 3
+python -m ai_camera game.mp4 --model best.pt
 ```
 
-- **No keys** → MOCK mode: a fake $100k paper account so you can see the full flow.
-- **Alpaca paper keys** → connects to your real paper account (still fake money).
-- **ANTHROPIC_API_KEY** → adds an AI-written rationale per suggestion (optional).
+הפלט: סיכום בעברית במסך, וקובץ `out/<שם>.analysis.json` עם כל הנתונים.
 
-## Next steps toward a real product
+## איך זה עובד
 
-1. Swap the broker connect to **SnapTrade** so users link existing brokerages (Schwab,
-   Robinhood, IBKR) via OAuth instead of pasting API keys.
-2. Replace the S&P sample with live index constituents from a data provider.
-3. Add a **backtest** so a strategy is evaluated before any approval.
-4. Persist users/permissions/audit log (every suggestion + approval) — you will need the
-   audit trail for compliance.
-5. Talk to a securities lawyer before discretionary trading or managing third-party funds.
+```
+ai_camera/
+  detection.py   זיהוי שחקנים + כדור בכל פריים   (YOLO / Ultralytics)
+  tracking.py    מעקב יציב אחרי שחקנים            (ByteTrack / supervision)
+  teams.py       חלוקה לשתי קבוצות לפי צבע חולצה  (KMeans)
+  field.py       מודל המגרש: שתי רחבות ה-16 והשערים
+  events.py      גזירת אירועים וסטטיסטיקות מתוך המעקב
+  report.py      בניית הדו"ח (JSON + סיכום בעברית)
+  pipeline.py    מחבר הכל: וידאו ← דו"ח
+  config.py      כל הספים והפרמטרים לכוונון
+```
+
+הצינור: קריאת פריימים → זיהוי → מעקב → חלוקה לקבוצות → אירועים → דו"ח.
+
+## כוונון
+
+כל הספים נמצאים ב-`ai_camera/config.py` ואפשר לעקוף חלקם מה-CLI
+(`--conf`, `--stride`, `--max-frames`, `--model`, `--out`). למשל אם המצלמה
+רחוקה והכדור קטן, אפשר להוריד את `conf_threshold`; אם הזיהוי של רחבת ה-16
+לא מדויק, אפשר לכוון את `penalty_box_width_frac` / `penalty_box_height_frac`.
+
+## דיוק ומגבלות
+
+- מודל **ייעודי לכדורגל** (מחלקות player/goalkeeper/referee/ball) ייתן תוצאות
+  טובות בהרבה ממודל COCO כללי. צריך רק להעביר אותו ב-`--model`.
+- ללא כיול מצלמה (homography) רחבת ה-16 והשער מחושבים במרחב התמונה לפי
+  הנחה שהמגרש פרוס משמאל לימין. לדיוק מטרי אפשר להוסיף כיול בהמשך.
+- זיהוי גול/פאול הוא היוריסטי ומסומן כ"מועמד" — לא פסיקה.
+
+## הצעדים הבאים
+
+1. מודל YOLO מאומן על כדורגל (שחקן/שוער/שופט/כדור).
+2. כיול מגרש (homography) למדדים אמיתיים במטרים.
+3. וידאו מוער (annotated) עם תיבות, ID-ים וקווי הרחבות.
+4. ייצוא קליפים אוטומטי של משחקות המפתח.

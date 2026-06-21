@@ -1,0 +1,10 @@
+# AI-CAMERA — football (soccer) match video analysis
+# Core CV / ML stack
+ultralytics>=8.3.0      # YOLO detector (players, ball, goalkeeper, referee)
+supervision>=0.23.0     # ByteTrack tracking + detection utilities
+opencv-python>=4.9.0    # video I/O, image processing, annotation
+numpy>=1.26.0
+scikit-learn>=1.4.0     # KMeans for team color clustering
+
+# Nothing below is required to run in --demo mode (synthetic data),
+# which lets you verify the whole pipeline without any model weights.
