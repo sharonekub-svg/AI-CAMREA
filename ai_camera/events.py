@@ -78,6 +78,9 @@ class EventDetector:
         self._holder: Optional[int] = None
         self._holder_team: str = TEAM_NONE
         self._holder_frames: int = 0
+        # (time, team) on every control change — used to attribute fouls/goals
+        # that we only learn about after the fact, from context.
+        self._possession_timeline: List[tuple] = []
 
         # current key-play sequence
         self._seq_team: str = TEAM_NONE
@@ -90,9 +93,18 @@ class EventDetector:
         self._last_box_entry: Dict[str, float] = {}
         self._last_foul_s: float = -10.0
         self._ball_in_box: str = ""
+        self._timeline = None  # set via set_context before the frame loop
 
     # ------------------------------------------------------------------
+    def set_context(self, timeline) -> None:
+        """Provide the cue timeline so dead-ball periods can be skipped."""
+        self._timeline = timeline
+
     def update(self, frame: Frame) -> None:
+        if self._timeline is not None and self._timeline.is_dead_ball(
+            frame.time_s, self.cfg.context_window_s
+        ):
+            return  # ball dead (stoppage / celebration) — don't count anything
         holder = self._nearest_player_to_ball(frame)
         self._update_possession(frame, holder)
         self._update_box_and_goal(frame)
@@ -100,6 +112,89 @@ class EventDetector:
 
     def finalize(self) -> None:
         self._close_sequence(end_s=self._seq_start_s, ended_in_goal=False)
+
+    # ------------------------------------------------------------------
+    def apply_context(self, timeline) -> None:
+        """Fuse indirect cues with what we saw directly.
+
+        Two jobs:
+        1. Raise the confidence of events we *did* see when the game's reaction
+           agrees (a goal sighting backed by a celebration + a restart is far
+           more certain than the sighting alone).
+        2. Surface events we *missed*: a celebration followed by a kickoff from
+           the centre is a goal even if the ball-cross was never visible; a
+           whistle during a sudden stoppage is a foul even with no contact seen.
+        """
+        win = self.cfg.context_window_s
+
+        # --- goals: corroborate the ones we saw -------------------------
+        for e in self.events:
+            if e.kind != "goal":
+                continue
+            self._corroborate_goal(e, timeline, win)
+
+        # --- goals: infer the ones we missed ----------------------------
+        for team, t in timeline.celebrations:
+            if any(ev.kind == "goal" and abs(ev.time_s - t) <= win for ev in self.events):
+                continue  # already have a goal here
+            if not timeline.restart_after(t, win):
+                continue  # a goal is followed by a kickoff from the centre
+            # celebration + a restart from the centre is already a strong signal
+            conf = 0.6
+            cues = ["celebration", "restart"]
+            if timeline.roar_near(t, win):
+                conf += 0.2
+                cues.append("roar")
+            if conf >= self.cfg.inferred_goal_min_confidence:
+                self.team_stats.setdefault(team, _empty_team_stats())
+                self.team_stats[team]["goal_candidates"] += 1
+                self.events.append(Event(
+                    "goal", t, 0, team=team, confidence=round(conf, 2),
+                    inferred=True, cues=cues,
+                    detail="inferred from celebration + restart from centre",
+                ))
+
+        # --- fouls: corroborate, and infer from whistle + stoppage ------
+        for e in self.events:
+            if e.kind == "foul" and timeline.whistle_near(e.time_s, win):
+                e.confidence = min(1.0, e.confidence + 0.4)
+                e.cues.append("whistle")
+
+        for wt in timeline.whistles:
+            if not timeline.stoppage_near(wt, win):
+                continue  # a foul whistle is followed by play stopping
+            if any(ev.kind == "foul" and abs(ev.time_s - wt) <= win for ev in self.events):
+                continue  # already flagged here
+            beneficiary = self._team_in_possession(wt)
+            self.events.append(Event(
+                "foul", wt, 0, team=beneficiary, confidence=0.7,
+                inferred=True, cues=["whistle", "stoppage"],
+                detail="inferred from referee whistle + play stoppage",
+            ))
+            if beneficiary in self.team_stats:
+                self.team_stats[beneficiary]["foul_candidates"] += 1
+
+        self.events.sort(key=lambda ev: ev.time_s)
+
+    def _corroborate_goal(self, e: Event, timeline, win: float) -> None:
+        if timeline.celebration_near(e.time_s, win):
+            e.confidence = min(1.0, e.confidence + 0.25)
+            e.cues.append("celebration")
+        if timeline.restart_after(e.time_s, win):
+            e.confidence = min(1.0, e.confidence + 0.15)
+            e.cues.append("restart")
+        if timeline.roar_near(e.time_s, win):
+            e.confidence = min(1.0, e.confidence + 0.10)
+            e.cues.append("roar")
+
+    def _team_in_possession(self, t: float) -> str:
+        team = TEAM_NONE
+        for ts, tm in self._possession_timeline:
+            if ts <= t:
+                team = tm
+            else:
+                break
+        return team
 
     # ------------------------------------------------------------------
     def _nearest_player_to_ball(self, frame: Frame) -> Optional[Detection]:
@@ -125,6 +220,9 @@ class EventDetector:
         if holder.track_id == self._holder:
             self._holder_frames += 1
             return
+
+        if holder.team != self._holder_team:
+            self._possession_timeline.append((frame.time_s, holder.team))
 
         # A new player is now in control.
         prev_holder, prev_team = self._holder, self._holder_team

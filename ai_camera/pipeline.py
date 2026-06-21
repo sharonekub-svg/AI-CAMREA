@@ -17,6 +17,7 @@ can be verified without model weights or footage.
 
 from __future__ import annotations
 
+import math
 import os
 import random
 from typing import Dict, List, Optional
@@ -25,6 +26,7 @@ from .config import Config
 from .events import EventDetector
 from .field import Field
 from .report import build_report, hebrew_summary, write_json
+from .signals import MotionAnalyzer, SignalTimeline
 from .types import Detection, Frame, PLAYER, BALL, TEAM_A, TEAM_B
 
 
@@ -83,9 +85,14 @@ def analyze_video(video_path: str, cfg: Optional[Config] = None) -> Dict:
 
     teams.fit()
     duration = (idx + 1) / fps if idx >= 0 else 0.0
+
+    # Indirect cues: whistle / roar from the soundtrack (best-effort).
+    from .audio import analyze_audio
+    whistles, roars = analyze_audio(video_path, cfg)
+
     report = _run_events(cfg, frames, width, height, teams=teams,
                          video_path=video_path, duration=duration,
-                         processed=processed, fps=fps)
+                         processed=processed, fps=fps, audio=(whistles, roars))
 
     _emit_outputs(cfg, report, video_path)
     return report
@@ -97,22 +104,34 @@ def analyze_demo(cfg: Optional[Config] = None, seconds: int = 60) -> Dict:
     width, height, fps = 1280, 720, 25.0
     frames = _synthetic_match(width, height, fps, seconds)
     # In the demo, teams are already labelled, so no classifier is needed.
+    # We have no real audio, so we inject a whistle to exercise foul inference.
+    synthetic_audio = ([42.0], [(24.5, 27.0)])  # whistle @42s ; crowd roar @goal
     report = _run_events(cfg, frames, width, height, teams=None,
                          video_path="<demo>", duration=seconds,
-                         processed=len(frames), fps=fps)
+                         processed=len(frames), fps=fps, audio=synthetic_audio)
     _emit_outputs(cfg, report, "demo")
     return report
 
 
 # ----------------------------------------------------------------------
 def _run_events(cfg, frames, width, height, *, teams, video_path,
-                duration, processed, fps) -> Dict:
+                duration, processed, fps, audio=None) -> Dict:
     field = Field(width=width, height=height, cfg=cfg)
-    detector = EventDetector(cfg, field)
+
+    # First settle team labels, then derive motion-based context cues.
     for frame in frames:
         if teams is not None:
             teams.assign(frame.players)
+    timeline = MotionAnalyzer(cfg, field).build(frames)
+    if audio is not None:
+        timeline.whistles.extend(audio[0])
+        timeline.roars.extend(audio[1])
+
+    detector = EventDetector(cfg, field)
+    detector.set_context(timeline)
+    for frame in frames:
         detector.update(frame)
+    detector.apply_context(timeline)
     detector.finalize()
     return build_report(
         detector, video_path=video_path, duration_s=duration,
@@ -130,36 +149,64 @@ def _emit_outputs(cfg: Config, report: Dict, name_hint: str) -> None:
 
 # ----------------------------------------------------------------------
 def _synthetic_match(width, height, fps, seconds) -> List[Frame]:
-    """A toy 2-team match: passes, a box entry sequence, and a goal."""
-    rng = random.Random(7)
-    frames: List[Frame] = []
-    n_per_team = 5
-    # Static-ish player positions, jittered each frame.
-    base_a = [(width * 0.3, height * (0.2 + 0.15 * i)) for i in range(n_per_team)]
-    base_b = [(width * 0.7, height * (0.2 + 0.15 * i)) for i in range(n_per_team)]
+    """A scripted 2-team match that exercises both direct and inferred events:
 
+      ~24s  team A scores  — ball seen in the goal mouth  (direct sighting)
+      25-29 team A celebrates (players bunch) + crowd roar + restart from centre
+            -> the direct goal is corroborated to high confidence
+      ~42s  whistle + everyone stops (no contact visible) -> foul INFERRED
+      ~51s  team A celebrates + restart, but the ball-cross was NOT visible
+            -> a second goal is INFERRED purely from context
+    """
+    frames: List[Frame] = []
+    n = 5
+    spread_a = [(width * 0.30, height * (0.2 + 0.15 * i)) for i in range(n)]
+    spread_b = [(width * 0.70, height * (0.2 + 0.15 * i)) for i in range(n)]
     n_frames = int(seconds * fps)
-    # Scripted ball carrier sequence: team A passes up the pitch into the right 16,
-    # then scores; later team B turns it over.
+
+    def moving(base, i, t):
+        # smooth, realistic drift — not per-frame noise
+        bx, by = base
+        return bx + 18 * math.sin(0.6 * t + i), by + 14 * math.cos(0.5 * t + i)
+
     for f in range(n_frames):
         t = f / fps
-        players: List[Detection] = []
-        for i, (x, y) in enumerate(base_a):
-            jx, jy = rng.uniform(-8, 8), rng.uniform(-8, 8)
-            players.append(_player(x + jx, y + jy, TEAM_A, track_id=100 + i))
-        for i, (x, y) in enumerate(base_b):
-            jx, jy = rng.uniform(-8, 8), rng.uniform(-8, 8)
-            players.append(_player(x + jx, y + jy, TEAM_B, track_id=200 + i))
+        celebrating = (25.0 <= t < 29.0) or (50.0 <= t < 53.0)  # team A bunches up
+        frozen = 40.0 <= t < 44.0                                # play stopped
 
-        # Ball: first 30s team A works it right and scores ~25s; then team B.
-        if t < 25:
-            carrier = players[min(int(t / 5), n_per_team - 1)]  # step through A
-            bx, by = carrier.feet
-        elif t < 26:
-            bx, by = width * 0.99, height * 0.5         # into right goal mouth
+        players: List[Detection] = []
+        if celebrating:
+            # team A clusters tightly near the right side (a goal celebration)
+            cx, cy = width * 0.80, height * 0.50
+            for i in range(n):
+                players.append(_player(*moving((cx, cy), i, t), TEAM_A, 100 + i))
+        elif frozen:
+            for i, base in enumerate(spread_a):           # held still: a stoppage
+                players.append(_player(*base, TEAM_A, 100 + i))
         else:
-            carrier = players[n_per_team + min(int((t - 26) / 6), n_per_team - 1)]
+            for i, base in enumerate(spread_a):
+                players.append(_player(*moving(base, i, t), TEAM_A, 100 + i))
+        for i, base in enumerate(spread_b):
+            pos = base if frozen else moving(base, i, t)
+            players.append(_player(*pos, TEAM_B, 200 + i))
+
+        # --- ball script ---
+        if t < 24:                                   # team A builds up
+            carrier = players[min(int(t / 5), n - 1)]
             bx, by = carrier.feet
+        elif t < 25:                                 # ball in the right goal mouth
+            bx, by = width * 0.99, height * 0.5
+        elif t < 29:                                 # near the celebration
+            bx, by = width * 0.82, height * 0.5
+        elif t < 30:                                 # kickoff from the centre
+            bx, by = width * 0.5, height * 0.5
+        elif t < 50:                                 # team B has it, then a stoppage
+            carrier = players[n + min(int((t - 30) / 5), n - 1)]
+            bx, by = carrier.feet
+        elif t < 53:                                 # 2nd goal: only the aftermath is seen
+            bx, by = width * 0.82, height * 0.5
+        else:                                        # kickoff from the centre again
+            bx, by = width * 0.5, height * 0.5
         ball = Detection(xyxy=(bx - 5, by - 5, bx + 5, by + 5), confidence=0.9, role=BALL)
 
         frames.append(Frame(index=f, time_s=t, width=width, height=height,

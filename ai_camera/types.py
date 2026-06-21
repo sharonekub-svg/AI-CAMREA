@@ -69,6 +69,8 @@ class Event:
     track_id: Optional[int] = None
     confidence: float = 1.0
     detail: str = ""
+    inferred: bool = False         # True if derived from context, not seen directly
+    cues: List[str] = field(default_factory=list)  # corroborating cues, e.g. ["whistle"]
 
     def clock(self) -> str:
         m, s = divmod(int(self.time_s), 60)

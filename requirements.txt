@@ -6,5 +6,10 @@ opencv-python>=4.9.0    # video I/O, image processing, annotation
 numpy>=1.26.0
 scikit-learn>=1.4.0     # KMeans for team color clustering
 
-# Nothing below is required to run in --demo mode (synthetic data),
+# Optional: audio cues (referee whistle + crowd/player roar) for inferring
+# events the camera did not see clearly. Needs ffmpeg available on the system.
+# Without it, the system falls back to the visual + motion cues only.
+librosa>=0.10.0
+
+# Nothing above is required to run in --demo mode (synthetic data),
 # which lets you verify the whole pipeline without any model weights.

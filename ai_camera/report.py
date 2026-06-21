@@ -68,8 +68,27 @@ def _event_dict(e: Event) -> Dict:
         "team": e.team,
         "track_id": e.track_id,
         "confidence": round(e.confidence, 2),
+        "inferred": e.inferred,
+        "cues": e.cues,
         "detail": e.detail,
     }
+
+
+_CUE_HE = {
+    "celebration": "חגיגה",
+    "restart": "חידוש מהמרכז",
+    "roar": "שאגה",
+    "whistle": "שריקה",
+    "stoppage": "עצירת משחק",
+}
+
+
+def _cue_tag(e: Dict) -> str:
+    parts = []
+    if e.get("inferred"):
+        parts.append("הוסק")
+    parts += [_CUE_HE.get(c, c) for c in e.get("cues", [])]
+    return f"  [{', '.join(parts)}]" if parts else ""
 
 
 def _key_play_dict(k: KeyPlay) -> Dict:
@@ -125,14 +144,15 @@ def hebrew_summary(report: Dict) -> str:
     fouls = [e for e in report["events"] if e["kind"] == "foul"]
     lines.append(f"מועמדים לגול: {len(goals)}")
     for e in goals:
-        lines.append(f"  • {e['time']}  קבוצה {e['team']}  ({e['detail']})")
+        lines.append(f"  • {e['time']}  קבוצה {e['team']}  ({int(e['confidence']*100)}% ביטחון){_cue_tag(e)}")
     lines.append(f"מועמדים לפאול: {len(fouls)}")
     for e in fouls[:15]:
-        lines.append(f"  • {e['time']}  לזכות קבוצה {e['team']}")
+        lines.append(f"  • {e['time']}  לזכות קבוצה {e['team']}  ({int(e['confidence']*100)}% ביטחון){_cue_tag(e)}")
     lines.append("")
     lines.append(
-        "הערה: גולים ופאולים מסומנים כ\"מועמדים\" — הם דורשים אישור צפייה. "
-        "ככל שאיכות הווידאו והמודל טובים יותר, כך הדיוק עולה."
+        "הערה: גולים ופאולים מסומנים כ\"מועמדים\" עם רמת ביטחון. חלקם מזוהים ישירות "
+        "וחלקם מוסקים מההקשר (חגיגה, חידוש מהמרכז, שריקת שופט, עצירת משחק) — "
+        "מסומן ב-[הוסק]. ככל שמצטברים יותר רמזים, הביטחון עולה."
     )
     lines.append("=" * 56)
     return "\n".join(lines)

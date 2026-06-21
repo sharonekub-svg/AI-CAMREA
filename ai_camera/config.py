@@ -76,6 +76,31 @@ class Config:
     # with at least this many consecutive same-team passes, or ends in a goal.
     key_play_min_passes: int = 3
 
+    # ---- context inference (indirect cues) --------------------------------
+    # Sometimes the camera does not clearly see the ball cross the line or the
+    # contact of a foul. We infer the event from what happens around it:
+    # players celebrating, play stopping, a restart from the centre, the
+    # referee's whistle, a roar from crowd/players. These cues corroborate (or
+    # stand in for) a direct sighting and raise/lower the event confidence.
+    context_window_s: float = 6.0         # how far around a cue we look for a match
+    enable_audio_cues: bool = True        # use whistle/roar if librosa is available
+
+    # celebration = same-team players bunching together far tighter than their
+    # normal formation spread (detected relative to a rolling baseline).
+    celebration_tightness_ratio: float = 0.55  # spread below this * baseline
+    celebration_min_players: int = 3
+
+    # stoppage = the whole pitch's average motion suddenly collapses
+    stoppage_drop_frac: float = 0.35      # speed below this * baseline = stopped
+    stoppage_min_frames: int = 3
+
+    # restart from the centre circle (a kickoff after a goal / at half start)
+    center_x_frac: float = 0.12           # |x - mid| within this frac of width
+    center_y_frac: float = 0.22           # |y - mid| within this frac of height
+
+    # confidence thresholds for events that rely on inference
+    inferred_goal_min_confidence: float = 0.55
+
     # ---- output ------------------------------------------------------------
     annotate_video: bool = False          # write an annotated .mp4 alongside the report
     output_dir: str = "out"
